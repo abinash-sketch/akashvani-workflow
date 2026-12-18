@@ -159,18 +159,17 @@ function buildFilterArgs(watermarkAssetPath, meta) {
     // Optional knobs for the PNG path:
     //   WATERMARK_ROTATE=1   → apply rotation in code (default: 0, PNG as-is)
     //   WATERMARK_ANGLE_RAD  → ffmpeg rotate angle (default -PI/8)
-    //   WATERMARK_OPACITY    → alpha multiplier (default 4.0)
+    //   WATERMARK_OPACITY    → alpha multiplier (default 7.0)
     //
-    // Why default 4.0? Premiere bakes layer opacity into the alpha channel
-    // when exporting PNG. The "Watermark Template" layers commonly land in
-    // the ~7-10% raw-alpha range, which is invisible over real footage even
-    // though it looks crisp in the Premiere monitor (which adds its own
-    // layer opacity on top). 4.0× brings raw 7-10% up to ~30-40% — the
-    // same visual weight you see in the Premiere preview.
+    // Why default 7.0? Premiere bakes layer opacity into the alpha channel
+    // when exporting PNG. The bundled watermark.png peaks at alpha 19/255
+    // (~7.5%), which is invisible over real footage even though it looks
+    // crisp in the Premiere monitor. 4.0× (~30%) still read as faded on
+    // air; 7.0× lands at ~52% — clearly visible without hiding the picture.
     const wmRotate  = (process.env.WATERMARK_ROTATE || '0') === '1';
     const rotateRad = process.env.WATERMARK_ANGLE_RAD || '-PI/8';
-    const opRaw     = parseFloat(process.env.WATERMARK_OPACITY ?? '4.0');
-    const opacity   = isFinite(opRaw) ? Math.max(0, Math.min(10, opRaw)) : 4.0;
+    const opRaw     = parseFloat(process.env.WATERMARK_OPACITY ?? '7.0');
+    const opacity   = isFinite(opRaw) ? Math.max(0, Math.min(10, opRaw)) : 7.0;
     const opStr     = opacity.toFixed(2);
 
     // Use `lut` to multiply alpha with arbitrary factor. `colorchannelmixer`
