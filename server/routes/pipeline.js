@@ -55,6 +55,17 @@ function subtitleDirFor(sessionId) {
   return existsSync(legacy) ? legacy : join(root, SUBTITLE_DIR);
 }
 
+/**
+ * Forget an earlier Stop for this session. Every user-initiated action calls
+ * this before starting work: the flag is meant to halt the run that was going
+ * when Stop was pressed, not to poison the episode. Without it, stopping and
+ * then reopening the episode made Generate subtitles, Drive resume and
+ * romanization all fail instantly with "stopped by user".
+ */
+function clearStop(sessionId) {
+  stopRequested.delete(sessionId);
+}
+
 function throwIfStopped(sessionId) {
   if (stopRequested.has(sessionId)) {
     const err = new Error('Pipeline stopped by user');
@@ -195,7 +206,7 @@ router.post('/start', async (req, res) => {
   });
 
   // A fresh run clears any earlier stop request.
-  stopRequested.delete(sessionId);
+  clearStop(sessionId);
 
   res.json({ ok: true, fileCount: files.length });
   runPipeline(sessionId, files, steps).catch((err) => {
@@ -353,8 +364,15 @@ router.post('/resume-drive', async (req, res) => {
     return res.status(400).json({ error: errMsg });
   }
 
+  clearStop(sessionId);
   res.json({ ok: true, resumed: true });
   runDriveResume(sessionId).catch((err) => {
+    if (err.stopped) {
+      logInfo('drive resume stopped by user', { sessionId });
+      send(sessionId, 'pipeline_stopped', {});
+      return;
+    }
+    logError('drive resume failed', { sessionId, error: err.message, stack: err.stack });
     send(sessionId, 'pipeline_error', { error: err.message });
   });
 });
@@ -863,6 +881,7 @@ router.post('/transcribe', async (req, res) => {
   if (!await ensureDriveUploadPossible(res, parentName, driveFolderId, req.body?.returnTo)) return;
 
   const stepId = 'upload-feltiv-srt';
+  clearStop(sessionId);
   try {
     logInfo('transcription requested', { sessionId, videos: videoPaths.length });
     const produced = await transcribeToSubtitleFolder(sessionId, videoPaths, {
@@ -1031,6 +1050,7 @@ router.post('/romanize', async (req, res) => {
   if (!await ensureDriveUploadPossible(res, parentName, driveFolderId, req.body?.returnTo)) return;
 
   const stepId = 'roman-script';
+  clearStop(sessionId);
   try {
     logInfo('romanization requested', { sessionId, language, srtPath, from });
     log(sessionId, stepId, `Converting ${basename(srtPath)} (${from}) to Roman script...`);
